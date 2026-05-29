@@ -135,12 +135,19 @@ export type PdfSearchPage = {
   text: string;
 };
 
+export type PdfSearchMatchType = 'exact' | 'inexact';
+
 export type PdfSearchResult = {
+  compactEnd?: number;
+  compactStart?: number;
   excerpt: string;
   id: string;
+  itemIndexes?: number[];
   matchIndex: number;
+  matchType?: PdfSearchMatchType;
   pageNumber: number;
   query: string;
+  score?: number;
 };
 
 export type PdfPageIntersection = {

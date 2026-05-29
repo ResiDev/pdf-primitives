@@ -1,67 +1,39 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
+import { pdfJsSearchStrategy } from '../../backend/pdfJsSearchBackend';
+import type { PdfJsSearchItem } from '../../backend/types';
 import { usePdfRuntime } from '../../core/PdfRuntimeContext';
+import { normalizePdfSearchQuery, searchCompactPdfDocument } from '../../core/search/pdfSearch';
+import type { PdfSearchOptions } from '../../core/search/types';
 import { usePdfPageNavigation } from './usePdfPageNavigation';
-import type { PdfSearchPage, PdfSearchResult } from '../../core/types';
+import type { PdfSearchResult } from '../../core/types';
+import { createPdfSearchDocument } from '../../search/pdfSearchDocument';
+import type { PdfSearchDocument } from '../../search/types';
 
 const DEFAULT_MAX_RESULTS = 30;
-const EXCERPT_RADIUS = 90;
 
-type TextContentItem = {
-  hasEOL?: boolean;
-  str?: string;
-};
+export type { PdfSearchOptions, PdfSearchStrategy } from '../../core/search/types';
 
-function normalizeText(text: string) {
-  return text.replace(/\s+/g, ' ').trim();
-}
-
-function buildExcerpt(text: string, matchIndex: number, queryLength: number) {
-  const start = Math.max(0, matchIndex - EXCERPT_RADIUS);
-  const end = Math.min(text.length, matchIndex + queryLength + EXCERPT_RADIUS);
-  const prefix = start > 0 ? '...' : '';
-  const suffix = end < text.length ? '...' : '';
-  return `${prefix}${text.slice(start, end)}${suffix}`;
-}
-
-async function extractPageText(pdfDocument: PdfSearchPageDocument, pageNumber: number): Promise<PdfSearchPage> {
-  const page = await pdfDocument.getPage(pageNumber);
-  const textContent = await page.getTextContent();
-  const text = normalizeText(
-    textContent.items
-      .map((item) => {
-        const textItem = item as TextContentItem;
-        return textItem.hasEOL ? `${textItem.str ?? ''}\n` : (textItem.str ?? '');
-      })
-      .join(' ')
-  );
-
-  return {
-    pageNumber,
-    text,
-  };
-}
-
-type PdfSearchPageDocument = ReturnType<typeof usePdfRuntime>['pdfDocument'];
+type PdfJsSearchDocument = PdfSearchDocument<PdfJsSearchItem>;
 
 type PdfSearchState =
   | {
       error: null;
-      pages: [];
+      searchDocument: null;
       results: [];
       selectedResultId: null;
       status: 'indexing';
     }
   | {
       error: Error;
-      pages: [];
+      searchDocument: null;
       results: [];
       selectedResultId: null;
       status: 'index-error';
     }
   | {
       error: null;
-      pages: PdfSearchPage[];
+      searchDocument: PdfJsSearchDocument;
       results: PdfSearchResult[];
       searchedQuery: string | null;
       selectedResultId: string | null;
@@ -70,13 +42,17 @@ type PdfSearchState =
 
 const indexingState: PdfSearchState = {
   error: null,
-  pages: [],
   results: [],
+  searchDocument: null,
   selectedResultId: null,
   status: 'indexing',
 };
 
-export function usePdfSearch({ maxResults = DEFAULT_MAX_RESULTS }: { maxResults?: number } = {}) {
+export function usePdfSearch({
+  inexactOptions = {},
+  maxResults = DEFAULT_MAX_RESULTS,
+  strategy = 'exact',
+}: PdfSearchOptions = {}) {
   const { pdfDocument, totalPages } = usePdfRuntime();
   const { goToPage } = usePdfPageNavigation();
   const [state, setState] = useState<PdfSearchState>(indexingState);
@@ -88,16 +64,13 @@ export function usePdfSearch({ maxResults = DEFAULT_MAX_RESULTS }: { maxResults?
       setState(indexingState);
 
       try {
-        const nextPages: PdfSearchPage[] = [];
-        for (let pageNumber = 1; pageNumber <= totalPages; pageNumber += 1) {
-          nextPages.push(await extractPageText(pdfDocument, pageNumber));
-        }
+        const searchDocument = await createPdfSearchDocument(pdfDocument, pdfJsSearchStrategy);
 
         if (!cancelled) {
           setState({
             error: null,
-            pages: nextPages,
             results: [],
+            searchDocument,
             searchedQuery: null,
             selectedResultId: null,
             status: 'ready',
@@ -107,8 +80,8 @@ export function usePdfSearch({ maxResults = DEFAULT_MAX_RESULTS }: { maxResults?
         if (!cancelled) {
           setState({
             error: cause instanceof Error ? cause : new Error('Failed to index PDF text'),
-            pages: [],
             results: [],
+            searchDocument: null,
             selectedResultId: null,
             status: 'index-error',
           });
@@ -129,30 +102,14 @@ export function usePdfSearch({ maxResults = DEFAULT_MAX_RESULTS }: { maxResults?
     (query: string) => {
       if (state.status !== 'ready') return;
 
-      const normalizedQuery = normalizeText(query);
+      const normalizedQuery = normalizePdfSearchQuery(query);
       if (!normalizedQuery) return;
 
-      const lowerQuery = normalizedQuery.toLocaleLowerCase();
-      const nextResults: PdfSearchResult[] = [];
-
-      for (const page of state.pages) {
-        const lowerText = page.text.toLocaleLowerCase();
-        let matchIndex = lowerText.indexOf(lowerQuery);
-
-        while (matchIndex !== -1 && nextResults.length < maxResults) {
-          const id = `search-${page.pageNumber}-${matchIndex}`;
-          nextResults.push({
-            excerpt: buildExcerpt(page.text, matchIndex, normalizedQuery.length),
-            id,
-            matchIndex,
-            pageNumber: page.pageNumber,
-            query: normalizedQuery,
-          });
-          matchIndex = lowerText.indexOf(lowerQuery, matchIndex + lowerQuery.length);
-        }
-
-        if (nextResults.length >= maxResults) break;
-      }
+      const nextResults = searchCompactPdfDocument(state.searchDocument, normalizedQuery, {
+        inexactOptions,
+        maxResults,
+        strategy,
+      });
 
       setState({
         ...state,
@@ -165,7 +122,7 @@ export function usePdfSearch({ maxResults = DEFAULT_MAX_RESULTS }: { maxResults?
         goToPage(nextResults[0].pageNumber);
       }
     },
-    [goToPage, maxResults, state]
+    [goToPage, inexactOptions, maxResults, state, strategy]
   );
 
   const selectResult = useCallback(
