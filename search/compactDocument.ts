@@ -1,8 +1,8 @@
 export type CompactSearchDocument<TItem> = {
-  boundaryIndexes: number[];
+  compactText: string;
+  compactToItemIndex: number[];
   items: TItem[];
-  wholeDocCompact: string;
-  wholeDocItemIndex: Array<number | undefined>;
+  pageBreakCompactIndexes: number[];
 };
 
 export type CompactResolvedRange<TItem> = {
@@ -11,12 +11,10 @@ export type CompactResolvedRange<TItem> = {
 };
 
 export type CompactSearchDocumentBuilder<TItem> = {
-  addBoundary(): void;
   addItem(item: TItem, text: string): void;
+  addPageBreak(): void;
   build(): CompactSearchDocument<TItem>;
 };
-
-const COMPACT_DOCUMENT_BOUNDARY = '\0';
 
 const LIGATURES: ReadonlyArray<readonly [RegExp, string]> = [
   [/\ufb03/g, 'ffi'],
@@ -42,7 +40,7 @@ export const compactText = (text: string): string =>
     .replace(/[^a-z0-9]/g, '');
 
 export const uniqueItemIndexesForCompactRange = (
-  itemIndex: Array<number | undefined>,
+  itemIndex: number[],
   start: number,
   end: number
 ): number[] => {
@@ -58,7 +56,7 @@ export const uniqueItemIndexesForCompactRange = (
 
 export const resolveCompactRange = <TItem>(
   items: TItem[],
-  itemIndex: Array<number | undefined>,
+  itemIndex: number[],
   start: number,
   end: number
 ): CompactResolvedRange<TItem> => {
@@ -80,33 +78,44 @@ export const resolveDocumentCompactRange = <TItem>(
   document: CompactSearchDocument<TItem>,
   start: number,
   end: number
-): CompactResolvedRange<TItem> => resolveCompactRange(document.items, document.wholeDocItemIndex, start, end);
+): CompactResolvedRange<TItem> => resolveCompactRange(document.items, document.compactToItemIndex, start, end);
 
-export const compactRangeCrossesBoundary = <TItem>(
+export const compactRangePageBreakIndexes = <TItem>(
   document: CompactSearchDocument<TItem>,
   start: number,
   end: number
-): boolean => document.boundaryIndexes.some((boundaryIndex) => boundaryIndex >= start && boundaryIndex < end);
+): number[] =>
+  document.pageBreakCompactIndexes.filter((pageBreakIndex) => pageBreakIndex > start && pageBreakIndex < end);
+
+export const compactRangePageBreakCount = <TItem>(
+  document: CompactSearchDocument<TItem>,
+  start: number,
+  end: number
+): number => compactRangePageBreakIndexes(document, start, end).length;
+
+export const compactGapPageBreakCount = <TItem>(
+  document: CompactSearchDocument<TItem>,
+  fromEnd: number,
+  toStart: number
+): number =>
+  document.pageBreakCompactIndexes.filter((pageBreakIndex) => pageBreakIndex >= fromEnd && pageBreakIndex <= toStart)
+    .length;
 
 export const createCompactSearchDocumentBuilder = <TItem>(): CompactSearchDocumentBuilder<TItem> => {
-  const boundaryIndexes: number[] = [];
+  let compactTextValue = '';
+  const compactToItemIndex: number[] = [];
   const items: TItem[] = [];
-  let wholeDocCompact = '';
-  const wholeDocItemIndex: Array<number | undefined> = [];
+  const pageBreakCompactIndexes: number[] = [];
 
-  const appendCompactText = (text: string, itemIndex: number | undefined) => {
-    wholeDocCompact += text;
+  const appendCompactText = (text: string, itemIndex: number) => {
+    compactTextValue += text;
 
     for (let index = 0; index < text.length; index += 1) {
-      wholeDocItemIndex.push(itemIndex);
+      compactToItemIndex.push(itemIndex);
     }
   };
 
   return {
-    addBoundary() {
-      boundaryIndexes.push(wholeDocCompact.length);
-      appendCompactText(COMPACT_DOCUMENT_BOUNDARY, undefined);
-    },
     addItem(item, text) {
       const itemIndex = items.length;
       const compactItem = compactText(text);
@@ -114,12 +123,15 @@ export const createCompactSearchDocumentBuilder = <TItem>(): CompactSearchDocume
       items.push(item);
       appendCompactText(compactItem, itemIndex);
     },
+    addPageBreak() {
+      pageBreakCompactIndexes.push(compactTextValue.length);
+    },
     build() {
       return {
-        boundaryIndexes,
+        compactText: compactTextValue,
+        compactToItemIndex,
         items,
-        wholeDocCompact,
-        wholeDocItemIndex,
+        pageBreakCompactIndexes,
       };
     },
   };

@@ -1,13 +1,18 @@
 import type { PdfSearchMatchType } from '../types';
-import type { CompactExactSearchMatch, CompactInexactSearchMatch } from '../../search/compactSearch';
-import type { InexactOptions } from '../../search/inexactMatch';
+import type {
+  CompactExactSearchMatch,
+  CompactInexactOptions,
+  CompactInexactSearchMatch,
+} from '../../search/compactSearch';
 import type { PdfSearchItem } from '../../search/types';
 
 export type PdfSearchStrategy = 'exact' | 'hybrid' | 'inexact';
 
+export type PdfInexactSearchOptions = Omit<CompactInexactOptions, 'gapChars' | 'spanChars'>;
+
 export type PdfSearchOptions = {
   excerptRadius?: number;
-  inexactOptions?: InexactOptions;
+  inexactOptions?: PdfInexactSearchOptions;
   maxResults?: number;
   strategy?: PdfSearchStrategy;
 };

@@ -1,4 +1,4 @@
-import type { PdfSearchItem } from "../search/types";
+import type { PdfSearchItem } from '../search/types';
 
 export type PdfJsSearchDocument = {
   getPage(pageNumber: number): Promise<PdfJsSearchPage>;
@@ -25,7 +25,6 @@ export type PdfJsTextContentItem = {
 
 export type PdfJsSearchItem = PdfSearchItem<PdfJsTextContentItem> & {
   hasEOL?: boolean;
-  kind: "text-run";
   source: PdfJsTextContentItem;
 };
 
@@ -46,8 +45,6 @@ export type PdfOxideDocument = {
 };
 
 export type OxideSearchItem = PdfSearchItem<PdfOxideWord> & {
-  kind: "word";
-  page: number;
   pageIndex: number;
   source: PdfOxideWord;
 };

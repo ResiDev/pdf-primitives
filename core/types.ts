@@ -137,18 +137,43 @@ export type PdfSearchPage = {
 
 export type PdfSearchMatchType = 'exact' | 'inexact';
 
-export type PdfSearchResult = {
-  compactEnd?: number;
-  compactStart?: number;
+export type PdfSearchResultRect = {
+  height: number;
+  pageNumber: number;
+  width: number;
+  x: number;
+  y: number;
+};
+
+export type PdfSearchResultPage = {
+  pageNumber: number;
+  rects: PdfSearchResultRect[];
+};
+
+export type PdfSearchResultBase = {
+  compactEnd: number;
+  compactStart: number;
   excerpt: string;
   id: string;
-  itemIndexes?: number[];
+  itemIndexes: number[];
   matchIndex: number;
-  matchType?: PdfSearchMatchType;
+  pageBreakIndexes: number[];
   pageNumber: number;
+  pageNumbers: number[];
+  pages: PdfSearchResultPage[];
   query: string;
-  score?: number;
+  rects: PdfSearchResultRect[];
 };
+
+export type PdfSearchResult =
+  | (PdfSearchResultBase & {
+      matchType: Extract<PdfSearchMatchType, 'exact'>;
+      score?: never;
+    })
+  | (PdfSearchResultBase & {
+      matchType: Extract<PdfSearchMatchType, 'inexact'>;
+      score: number;
+    });
 
 export type PdfPageIntersection = {
   intersectionRatio: number;

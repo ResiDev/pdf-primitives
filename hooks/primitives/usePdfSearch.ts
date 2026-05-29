@@ -12,7 +12,11 @@ import type { PdfSearchDocument } from '../../search/types';
 
 const DEFAULT_MAX_RESULTS = 30;
 
-export type { PdfSearchOptions, PdfSearchStrategy } from '../../core/search/types';
+export type {
+  PdfInexactSearchOptions,
+  PdfSearchOptions,
+  PdfSearchStrategy,
+} from '../../core/search/types';
 
 type PdfJsSearchDocument = PdfSearchDocument<PdfJsSearchItem>;
 
@@ -53,7 +57,7 @@ export function usePdfSearch({
   maxResults = DEFAULT_MAX_RESULTS,
   strategy = 'exact',
 }: PdfSearchOptions = {}) {
-  const { pdfDocument, totalPages } = usePdfRuntime();
+  const { pdfDocument } = usePdfRuntime();
   const { goToPage } = usePdfPageNavigation();
   const [state, setState] = useState<PdfSearchState>(indexingState);
 
@@ -94,7 +98,7 @@ export function usePdfSearch({
     return () => {
       cancelled = true;
     };
-  }, [pdfDocument, totalPages]);
+  }, [pdfDocument]);
 
   const canSearch = state.status === 'ready';
 

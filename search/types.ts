@@ -2,8 +2,6 @@ import type { CompactSearchDocument } from './compactDocument';
 
 export type MaybePromise<T> = T | Promise<T>;
 
-export type PdfSearchItemKind = 'text-run' | 'word';
-
 export type PdfSearchRect = {
   height: number;
   width: number;
@@ -12,7 +10,6 @@ export type PdfSearchRect = {
 };
 
 export type PdfSearchItem<TSource = unknown> = {
-  kind: PdfSearchItemKind;
   pageNumber: number;
   rects?: PdfSearchRect[];
   source?: TSource;

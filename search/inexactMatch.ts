@@ -9,10 +9,12 @@ export type InexactMatch = {
 };
 
 export type InexactOptions = {
+  gapChars?: (fromEnd: number, toStart: number) => number;
   limit?: number;
   maxGapChars?: number;
   maxSeedWords?: number;
   minMatchedWords?: number;
+  spanChars?: (start: number, end: number) => number;
 };
 
 type Candidate = {
@@ -25,6 +27,9 @@ const DEFAULT_MAX_GAP_CHARS = 1_200;
 const DEFAULT_MIN_MATCHED_WORDS = 3;
 const DEFAULT_MAX_SEED_WORDS = 6;
 const DEFAULT_LIMIT = 5;
+
+const defaultGapChars = (fromEnd: number, toStart: number): number => toStart - fromEnd;
+const defaultSpanChars = (start: number, end: number): number => end - start;
 
 const getQueryWords = (query: string): string[] => query.split(/\s+/).filter(Boolean);
 
@@ -109,14 +114,18 @@ const selectSeedWordIndexes = (
   return selectedWordIndexes.slice(0, maxSeedWords);
 };
 
-const scoreCandidate = (compactWords: string[], candidate: Candidate): number => {
+const scoreCandidate = (
+  compactWords: string[],
+  candidate: Candidate,
+  spanChars: (start: number, end: number) => number
+): number => {
   const matchedChars = candidate.matchedWordIndexes.reduce(
     (total, wordIndex) => total + compactWords[wordIndex].length,
     0
   );
-  const spanChars = candidate.compactEnd - candidate.compactStart;
+  const candidateSpanChars = spanChars(candidate.compactStart, candidate.compactEnd);
   const coverage = candidate.matchedWordIndexes.length / compactWords.length;
-  const density = spanChars === 0 ? 0 : matchedChars / spanChars;
+  const density = candidateSpanChars === 0 ? 0 : matchedChars / candidateSpanChars;
 
   return coverage * 0.8 + density * 0.2;
 };
@@ -126,6 +135,7 @@ const buildCandidateFromSeed = (
   occurrences: Map<string, number[]>,
   seedWordIndex: number,
   seedStart: number,
+  gapChars: (fromEnd: number, toStart: number) => number,
   maxGapChars: number
 ): Candidate => {
   let compactStart = seedStart;
@@ -139,7 +149,7 @@ const buildCandidateFromSeed = (
 
     const previousStart = findLastEndingAtOrBefore(wordOccurrences, compactWord.length, compactStart);
 
-    if (previousStart === null || compactStart - (previousStart + compactWord.length) > maxGapChars) {
+    if (previousStart === null || gapChars(previousStart + compactWord.length, compactStart) > maxGapChars) {
       continue;
     }
 
@@ -152,10 +162,9 @@ const buildCandidateFromSeed = (
     const wordOccurrences = occurrences.get(compactWord);
     if (!wordOccurrences) continue;
 
-    const searchEnd = compactEnd + maxGapChars;
     const nextStart = findFirstAtOrAfter(wordOccurrences, compactEnd);
 
-    if (nextStart === null || nextStart > searchEnd) continue;
+    if (nextStart === null || gapChars(compactEnd, nextStart) > maxGapChars) continue;
 
     matchedWordIndexes.push(queryWordIndex);
     compactEnd = nextStart + compactWord.length;
@@ -172,10 +181,12 @@ export const findInexactMatches = (document: string, query: string, options: Ine
   const queryWords = getQueryWords(query);
   if (queryWords.length === 0) return [];
 
+  const gapChars = options.gapChars ?? defaultGapChars;
   const maxGapChars = options.maxGapChars ?? DEFAULT_MAX_GAP_CHARS;
   const minMatchedWords = options.minMatchedWords ?? DEFAULT_MIN_MATCHED_WORDS;
   const maxSeedWords = options.maxSeedWords ?? DEFAULT_MAX_SEED_WORDS;
   const limit = options.limit ?? DEFAULT_LIMIT;
+  const spanChars = options.spanChars ?? defaultSpanChars;
   const occurrences = buildOccurrenceMap(document, queryWords);
   const seedWordIndexes = selectSeedWordIndexes(queryWords, occurrences, maxSeedWords);
   const candidates: Candidate[] = [];
@@ -186,7 +197,7 @@ export const findInexactMatches = (document: string, query: string, options: Ine
     if (!wordOccurrences) continue;
 
     for (const seedStart of wordOccurrences) {
-      const candidate = buildCandidateFromSeed(queryWords, occurrences, seedWordIndex, seedStart, maxGapChars);
+      const candidate = buildCandidateFromSeed(queryWords, occurrences, seedWordIndex, seedStart, gapChars, maxGapChars);
 
       if (candidate.matchedWordIndexes.length >= minMatchedWords) {
         candidates.push(candidate);
@@ -195,11 +206,11 @@ export const findInexactMatches = (document: string, query: string, options: Ine
   }
 
   candidates.sort((a, b) => {
-    const scoreDifference = scoreCandidate(queryWords, b) - scoreCandidate(queryWords, a);
+    const scoreDifference = scoreCandidate(queryWords, b, spanChars) - scoreCandidate(queryWords, a, spanChars);
     if (scoreDifference !== 0) return scoreDifference;
 
-    const spanA = a.compactEnd - a.compactStart;
-    const spanB = b.compactEnd - b.compactStart;
+    const spanA = spanChars(a.compactStart, a.compactEnd);
+    const spanB = spanChars(b.compactStart, b.compactEnd);
     if (spanA !== spanB) return spanA - spanB;
 
     return a.compactStart - b.compactStart;
@@ -223,7 +234,7 @@ export const findInexactMatches = (document: string, query: string, options: Ine
       matchedQueryWords,
       query,
       queryWords,
-      score: scoreCandidate(queryWords, candidate),
+      score: scoreCandidate(queryWords, candidate, spanChars),
       start: candidate.compactStart,
     });
 

@@ -1,11 +1,12 @@
-import type { PdfSearchResult } from '../types';
-import {
-  findCompactExactMatches,
-  findCompactInexactMatches,
-} from '../../search/compactSearch';
-import type { InexactOptions } from '../../search/inexactMatch';
+import type { PdfSearchResult, PdfSearchResultBase, PdfSearchResultPage, PdfSearchResultRect } from '../types';
+import { findCompactExactMatches, findCompactInexactMatches } from '../../search/compactSearch';
 import type { PdfSearchDocument, PdfSearchItem } from '../../search/types';
-import type { MatchedCompactPdfSearchResult, PdfSearchOptions, PdfSearchStrategy } from './types';
+import type {
+  MatchedCompactPdfSearchResult,
+  PdfInexactSearchOptions,
+  PdfSearchOptions,
+  PdfSearchStrategy,
+} from './types';
 
 const DEFAULT_EXCERPT_RADIUS = 90;
 
@@ -17,6 +18,39 @@ function normalizeExcerptText(text: string) {
   return text.replace(/\s+/g, ' ').trim();
 }
 
+function uniquePageNumbers<TItem extends PdfSearchItem>(items: TItem[]) {
+  const pageNumbers: number[] = [];
+  const seen = new Set<number>();
+
+  for (const item of items) {
+    if (seen.has(item.pageNumber)) continue;
+    seen.add(item.pageNumber);
+    pageNumbers.push(item.pageNumber);
+  }
+
+  return pageNumbers;
+}
+
+function getPdfSearchResultPages<TItem extends PdfSearchItem>(items: TItem[]): PdfSearchResultPage[] {
+  const pages = new Map<number, PdfSearchResultRect[]>();
+
+  for (const item of items) {
+    const pageRects = pages.get(item.pageNumber) ?? [];
+    for (const rect of item.rects ?? []) {
+      pageRects.push({
+        ...rect,
+        pageNumber: item.pageNumber,
+      });
+    }
+    pages.set(item.pageNumber, pageRects);
+  }
+
+  return Array.from(pages, ([pageNumber, rects]) => ({
+    pageNumber,
+    rects,
+  }));
+}
+
 export function buildPdfSearchExcerpt<TItem extends PdfSearchItem>(
   searchDocument: PdfSearchDocument<TItem>,
   itemIndexes: number[],
@@ -24,7 +58,8 @@ export function buildPdfSearchExcerpt<TItem extends PdfSearchItem>(
 ) {
   const firstMatchItemIndex = itemIndexes[0] ?? 0;
   const lastMatchItemIndex = itemIndexes[itemIndexes.length - 1] ?? firstMatchItemIndex;
-  const matchPageNumber = searchDocument.items[firstMatchItemIndex]?.pageNumber;
+  const firstMatchPageNumber = searchDocument.items[firstMatchItemIndex]?.pageNumber;
+  const lastMatchPageNumber = searchDocument.items[lastMatchItemIndex]?.pageNumber ?? firstMatchPageNumber;
   let startItemIndex = firstMatchItemIndex;
   let endItemIndex = lastMatchItemIndex;
   let prefixChars = 0;
@@ -32,7 +67,7 @@ export function buildPdfSearchExcerpt<TItem extends PdfSearchItem>(
 
   while (startItemIndex > 0 && prefixChars < excerptRadius) {
     const previousItem = searchDocument.items[startItemIndex - 1];
-    if (previousItem.pageNumber !== matchPageNumber) break;
+    if (previousItem.pageNumber !== firstMatchPageNumber) break;
 
     startItemIndex -= 1;
     prefixChars += previousItem.text.length;
@@ -40,18 +75,25 @@ export function buildPdfSearchExcerpt<TItem extends PdfSearchItem>(
 
   while (endItemIndex < searchDocument.items.length - 1 && suffixChars < excerptRadius) {
     const nextItem = searchDocument.items[endItemIndex + 1];
-    if (nextItem.pageNumber !== matchPageNumber) break;
+    if (nextItem.pageNumber !== lastMatchPageNumber) break;
 
     endItemIndex += 1;
     suffixChars += nextItem.text.length;
   }
 
-  const excerpt = normalizeExcerptText(
-    searchDocument.items
-      .slice(startItemIndex, endItemIndex + 1)
-      .map((item) => item.text)
-      .join(' ')
-  );
+  const excerptParts: string[] = [];
+  let previousPageNumber: number | null = null;
+
+  for (const item of searchDocument.items.slice(startItemIndex, endItemIndex + 1)) {
+    if (previousPageNumber !== null && item.pageNumber !== previousPageNumber) {
+      excerptParts.push('...');
+    }
+
+    excerptParts.push(item.text);
+    previousPageNumber = item.pageNumber;
+  }
+
+  const excerpt = normalizeExcerptText(excerptParts.join(' '));
   const prefix = startItemIndex > 0 ? '...' : '';
   const suffix = endItemIndex < searchDocument.items.length - 1 ? '...' : '';
 
@@ -63,7 +105,7 @@ function runCompactPdfSearch<TItem extends PdfSearchItem>(
   query: string,
   strategy: PdfSearchStrategy,
   maxResults: number,
-  inexactOptions: InexactOptions
+  inexactOptions: PdfInexactSearchOptions
 ): MatchedCompactPdfSearchResult<TItem>[] {
   if (strategy === 'exact' || strategy === 'hybrid') {
     const exactMatches = findCompactExactMatches(searchDocument, query, { limit: maxResults }).map((match) => ({
@@ -92,19 +134,35 @@ function toPdfSearchResult<TItem extends PdfSearchItem>(
   const { match, matchType } = result;
   const compactStart = 'compactStart' in match ? match.compactStart : match.start;
   const compactEnd = 'compactEnd' in match ? match.compactEnd : match.end;
-  const pageNumber = match.items[0]?.pageNumber ?? 1;
-
-  return {
+  const pageNumbers = uniquePageNumbers(match.items);
+  const pageNumber = pageNumbers[0] ?? 1;
+  const pages = getPdfSearchResultPages(match.items);
+  const baseResult: PdfSearchResultBase = {
     compactEnd,
     compactStart,
     excerpt: buildPdfSearchExcerpt(searchDocument, match.itemIndexes, excerptRadius),
     id: `search-${matchType}-${pageNumber}-${compactStart}-${resultIndex}`,
-    matchIndex: compactStart,
-    matchType,
     itemIndexes: match.itemIndexes,
+    matchIndex: compactStart,
+    pageBreakIndexes: match.pageBreakIndexes,
     pageNumber,
+    pageNumbers,
+    pages,
     query: match.query,
-    score: 'score' in match ? match.score : undefined,
+    rects: pages.flatMap((page) => page.rects),
+  };
+
+  if (matchType === 'exact') {
+    return {
+      ...baseResult,
+      matchType,
+    };
+  }
+
+  return {
+    ...baseResult,
+    matchType,
+    score: match.score,
   };
 }
 

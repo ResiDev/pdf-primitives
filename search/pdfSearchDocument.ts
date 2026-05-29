@@ -16,7 +16,7 @@ export async function createPdfSearchDocument<TDocument, TItem extends PdfSearch
     }
 
     if (pageNumber < pageCount) {
-      builder.addBoundary();
+      builder.addPageBreak();
     }
   }
 

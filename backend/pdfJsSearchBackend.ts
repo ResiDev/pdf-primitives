@@ -29,7 +29,6 @@ export async function extractPdfJsSearchPageItems(
 
     return {
       ...(item.hasEOL === undefined ? {} : { hasEOL: item.hasEOL }),
-      kind: 'text-run',
       pageNumber,
       ...(rect ? { rects: [rect] } : {}),
       source: item,

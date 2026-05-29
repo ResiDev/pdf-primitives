@@ -6,8 +6,6 @@ export const oxideSearchStrategy: PdfTextExtractionStrategy<PdfOxideDocument, Ox
     const pageIndex = pageNumber - 1;
 
     return pdf.extractWords(pageIndex).map((word) => ({
-      kind: 'word',
-      page: pageIndex,
       pageIndex,
       pageNumber,
       rects: [
