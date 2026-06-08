@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { getPdfNoteMousePopoverStyle, getPdfNotePinnedPopoverStyle } from './PdfNoteOverlayPage';
+import { getPdfNoteMousePopoverStyle, getPdfNotePinnedPopoverStyle } from './usePdfNotePopover';
 
 describe('getPdfNoteMousePopoverStyle', () => {
   it('places the hover popup beside and below the mouse when there is room', () => {

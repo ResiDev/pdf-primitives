@@ -1,4 +1,4 @@
-import type { PdfTextSelectionCapture } from '@/lib/pdf/core/types';
+import type { PdfTextSelectionCapture } from './types';
 
 export type PdfSidePanel = 'contents' | 'thumbnails';
 
