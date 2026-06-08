@@ -181,9 +181,18 @@ export const pageRelativePositionToViewport = (
   position: PageRelativePosition,
   viewer: PdfViewerInstance
 ): ViewportPosition => {
-  const viewport = viewer.getPageView(position.boundingRect.pageNumber - 1).viewport; // previous number because 1 index -> 0
+  const getViewport = (pageNumber: number) => viewer.getPageView(pageNumber - 1).viewport; // previous number because 1 index -> 0
+  const boundingRect = pageRelativeToViewport(
+    position.boundingRect,
+    getViewport(position.boundingRect.pageNumber),
+    position.usePdfCoordinates
+  );
+  const rects = position.rects.map((rect) =>
+    pageRelativeToViewport(rect, getViewport(rect.pageNumber), position.usePdfCoordinates)
+  );
+
   return {
-    boundingRect: pageRelativeToViewport(position.boundingRect, viewport, position.usePdfCoordinates),
-    rects: position.rects.map((rect) => pageRelativeToViewport(rect, viewport, position.usePdfCoordinates)),
+    boundingRect,
+    rects,
   };
 };
